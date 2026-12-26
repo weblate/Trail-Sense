@@ -79,11 +79,11 @@ abstract class BaseMultipartUnitInputView<T, Units : Enum<*>>(
             return map(amount, secondaryAmount, unit)
         }
         set(value) {
-            unitInput.amount = if (value == null) null else getAmount(value)
-            unitInput.secondaryAmount = if (value == null) null else getSecondaryAmount(value)
             if (value != null) {
                 unitInput.unit = getUnit(value)
             }
+            unitInput.amount = if (value == null) null else getAmount(value)
+            unitInput.secondaryAmount = if (value == null) null else getSecondaryAmount(value)
         }
 
     private var changeListener: ((value: T?) -> Unit)? = null
