@@ -157,6 +157,15 @@ class ToolAstronomyTest : ToolTestBase(Tools.ASTRONOMY, location) {
     }
 
     @Test
+    fun showsLocalPerseidRate() {
+        goToDate(2023, 8, 13)
+        scrollUntil {
+            hasText(string(R.string.meteor_shower))
+            hasText(Regex("[1-9][0-9]? meteors / h"))
+        }
+    }
+
+    @Test
     fun timeSeekerFollowsTapsOnTheChart() {
         goToDate(2025, 6, 21)
 

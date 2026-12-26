@@ -721,7 +721,7 @@
     <string name="pref_view_distance_beacons_holder" translatable="false">pref_view_distance_beacons_holder</string>
     <string name="no_tides">No tides</string>
     <string name="meteor_shower">Meteor shower</string>
-    <string name="meteors_per_hour" tools:ignore="PluralsCandidate">Max %d meteors / h</string>
+    <string name="meteors_per_hour" tools:ignore="PluralsCandidate">%d meteors / h</string>
     <string name="pref_meteor_showers_title">Meteor showers</string>
     <string name="rename">Rename</string>
     <string name="no_maps">No maps</string>

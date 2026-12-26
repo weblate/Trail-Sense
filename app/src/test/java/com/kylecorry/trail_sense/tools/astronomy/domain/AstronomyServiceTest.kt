@@ -52,6 +52,21 @@ internal class AstronomyServiceTest {
     }
 
     @Test
+    fun filtersStarsAndPlanetsBySkyBrightness() {
+        val time = ZonedDateTime.parse("2023-08-13T06:00Z")
+        val stars = service.getVisibleStars(boston, time, limitingMagnitude = 3f)
+        assertTrue(stars.isNotEmpty())
+        assertTrue(stars.all { (star, position) ->
+            position.second > 0f && star.magnitude <= Astronomy.adjustLimitingMagnitude(3f, position.second)
+        })
+        assertTrue(service.getVisiblePlanets(boston, time, limitingMagnitude = 6.5f).isNotEmpty())
+        assertTrue(service.getVisiblePlanets(boston, time, limitingMagnitude = -5f).isEmpty())
+        assertTrue(service.getVisibleStars(boston, time, null, limitingMagnitude = 3f).any {
+            it.second.second < 0f
+        })
+    }
+
+    @Test
     fun sunTimesOnTheSummerSolstice() {
         val times = service.getSunTimes(boston, SunTimesMode.Actual, LocalDate.of(2025, 6, 21))
 

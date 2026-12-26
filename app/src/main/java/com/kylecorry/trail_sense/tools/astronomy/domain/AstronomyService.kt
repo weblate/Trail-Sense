@@ -32,6 +32,7 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.ZonedDateTime
+import kotlin.math.roundToInt
 
 class AstronomyService(private val clock: Clock = Clock.systemDefaultZone()) {
 
@@ -226,6 +227,10 @@ class AstronomyService(private val clock: Clock = Clock.systemDefaultZone()) {
             ?: Astronomy.getMeteorShower(location, today.plusDays(1))
     }
 
+    fun getMeteorShowerRate(peak: MeteorShowerPeak, location: Coordinate): Int {
+        return Astronomy.getMeteorShowerRate(peak.shower, location, peak.peak).roundToInt()
+    }
+
     fun getMeteorShowerPeakPosition(peak: MeteorShowerPeak, location: Coordinate): CelestialObservation {
         return Astronomy.getMeteorShowerPosition(
             peak.shower,
@@ -302,18 +307,26 @@ class AstronomyService(private val clock: Clock = Clock.systemDefaultZone()) {
         location: Coordinate,
         time: ZonedDateTime = ZonedDateTime.now(),
         thresholdElevation: Float? = 0f,
-        maxMagnitude: Float? = 4.0f
+        maxMagnitude: Float? = 4.0f,
+        limitingMagnitude: Float = Astronomy.getLimitingMagnitude(location, time)
     ): List<Pair<Star, Pair<Bearing, Float>>> {
         if (isSunUp(location, time)) {
             return emptyList()
         }
 
-        return STAR_CATALOG.filter { maxMagnitude == null || it.magnitude <= maxMagnitude }.map {
+        val cutoff = minOf(maxMagnitude ?: limitingMagnitude, limitingMagnitude)
+        return STAR_CATALOG.filter { it.magnitude <= cutoff }.mapNotNull {
             val position = getStarPosition(it, location, time)
-            val azimuth = position.azimuth
-            val altitude = position.altitude
-            it to (azimuth to altitude)
-        }.filter { thresholdElevation == null || it.second.second > thresholdElevation }
+            if (!isVisible(position, thresholdElevation, limitingMagnitude)) return@mapNotNull null
+            it to (position.azimuth to position.altitude)
+        }
+    }
+
+    private fun isVisible(position: CelestialObservation, threshold: Float?, limit: Float): Boolean {
+        if (threshold != null && position.altitude <= threshold) return false
+        val magnitude = position.visualMagnitude ?: return true
+        val adjusted = if (position.altitude <= 0f) limit else Astronomy.adjustLimitingMagnitude(limit, position.altitude)
+        return magnitude <= adjusted
     }
 
     fun getConstellationsForStar(star: Star): List<Constellation> {
@@ -332,7 +345,8 @@ class AstronomyService(private val clock: Clock = Clock.systemDefaultZone()) {
         location: Coordinate,
         time: ZonedDateTime = ZonedDateTime.now(),
         thresholdElevation: Float? = 0f,
-        includeDimPlanets: Boolean = false
+        includeDimPlanets: Boolean = false,
+        limitingMagnitude: Float = Astronomy.getLimitingMagnitude(location, time)
     ): List<Pair<Planet, CelestialObservation>> {
         if (isSunUp(location, time)) {
             return emptyList()
@@ -352,7 +366,7 @@ class AstronomyService(private val clock: Clock = Clock.systemDefaultZone()) {
 
         return planetsToConsider.map {
             it to Astronomy.getPlanetPosition(it, time, location, withRefraction = true)
-        }.filter { thresholdElevation == null || it.second.altitude > thresholdElevation }
+        }.filter { isVisible(it.second, thresholdElevation, limitingMagnitude) }
     }
 
     fun getVisibleMeteorShowers(
