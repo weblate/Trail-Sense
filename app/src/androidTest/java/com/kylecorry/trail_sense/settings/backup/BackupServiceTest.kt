@@ -2,6 +2,8 @@ package com.kylecorry.trail_sense.settings.backup
 
 import android.net.Uri
 import androidx.test.platform.app.InstrumentationRegistry
+import com.kylecorry.andromeda.core.system.AppData
+import com.kylecorry.andromeda.files.ZipLimitExceededException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
@@ -48,6 +50,54 @@ class BackupServiceTest {
         val service = BackupService(context)
         assertThrows(BackupService.InvalidBackupException::class.java) {
             runBlocking { service.restore(Uri.fromFile(file)) }
+        }
+    }
+
+    @Test
+    fun rejectsOversizedBackupBeforeChangingAppData() {
+        val preferences = AppData.getSharedPrefsDirectory(context)
+        preferences.mkdirs()
+        val marker = File.createTempFile("restore", ".xml", preferences)
+        try {
+            ZipOutputStream(file.outputStream()).use { zip ->
+                zip.putNextEntry(ZipEntry("files/app-version-1.txt"))
+                zip.putNextEntry(ZipEntry("shared_prefs/${context.packageName}_preferences.xml"))
+                zip.write("<map />".toByteArray())
+                zip.putNextEntry(ZipEntry("files/${largeFile.name}"))
+                zip.write(ByteArray(100_000))
+            }
+            val service = BackupService(context, availableBytes = { 10_000L })
+            val error = assertThrows(BackupService.InvalidBackupException::class.java) {
+                runBlocking { service.restore(Uri.fromFile(file)) }
+            }
+
+            assertTrue(error.cause is ZipLimitExceededException)
+            assertTrue(marker.exists())
+            assertFalse(largeFile.exists())
+        } finally {
+            marker.delete()
+        }
+    }
+
+    @Test
+    fun restoresFilesAndMetadataBeyondTheFirstThousandEntries() = runBlocking {
+        val directory = File(context.filesDir, "large-backup-test")
+        try {
+            ZipOutputStream(file.outputStream().buffered()).use { zip ->
+                repeat(1001) {
+                    zip.putNextEntry(ZipEntry("files/${directory.name}/$it"))
+                    zip.write(it.toString().toByteArray())
+                }
+                zip.putNextEntry(ZipEntry("files/app-version-1.txt"))
+                zip.putNextEntry(ZipEntry("shared_prefs/${context.packageName}_preferences.xml"))
+                zip.write("<map />".toByteArray())
+            }
+
+            BackupService(context).restore(Uri.fromFile(file))
+
+            assertTrue(File(directory, "1000").readText() == "1000")
+        } finally {
+            directory.deleteRecursively()
         }
     }
 

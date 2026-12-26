@@ -6,6 +6,7 @@ import com.kylecorry.andromeda.core.system.AppData
 import com.kylecorry.andromeda.core.system.Package
 import com.kylecorry.andromeda.files.CacheFileSystem
 import com.kylecorry.andromeda.files.ZipFile
+import com.kylecorry.andromeda.files.ZipLimits
 import com.kylecorry.andromeda.files.ZipUtils
 import com.kylecorry.luna.concurrency.onIO
 import com.kylecorry.trail_sense.main.getAppService
@@ -21,7 +22,8 @@ import java.io.IOException
 
 class BackupService(
     private val context: Context,
-    private val fileSubsystem: FileSubsystem = FileSubsystem.getInstance(context)
+    private val fileSubsystem: FileSubsystem = FileSubsystem.getInstance(context),
+    private val availableBytes: () -> Long = { context.filesDir.usableSpace }
 ) {
 
     /**
@@ -42,7 +44,7 @@ class BackupService(
         val appVersionFile =
             File(context.filesDir, "app-version-${Package.getVersionCode(context)}.txt")
         appVersionFile.createNewFile()
-        filesToBackup.add(appVersionFile)
+        filesToBackup.add(0, appVersionFile)
 
         try {
             // WHY: Checkpoint the DB so recent writes are not lost from the backup
@@ -73,7 +75,9 @@ class BackupService(
      * @param source the source file - must be a zip file
      */
     suspend fun restore(source: Uri, onProgress: ((Float) -> Unit)? = null): Unit = onIO {
-        val backup = verifyBackupFile(source)
+        val available = availableBytes()
+        val limits = ZipLimits(maxBytes = available - available / 10)
+        val backup = verifyBackupFile(source, limits)
 
         val stream = fileSubsystem.stream(source) ?: return@onIO
 
@@ -88,11 +92,15 @@ class BackupService(
         AppData.getSharedPrefsDirectory(context).deleteRecursively()
 
         var count = 0
-        stream.use {
-            ZipUtils.unzip(it, root, MAX_ZIP_FILE_COUNT) {
-                count++
-                onProgress?.invoke(count / backup.fileCount.coerceAtLeast(1).toFloat())
+        try {
+            stream.use {
+                ZipUtils.unzip(it, root, limits) {
+                    count++
+                    onProgress?.invoke(count / backup.fileCount.coerceAtLeast(1).toFloat())
+                }
             }
+        } catch (e: IOException) {
+            throw InvalidBackupException(e)
         }
 
         renameSharedPrefsFile(backup.sharedPrefsFileName)
@@ -133,10 +141,10 @@ class BackupService(
         prefsFile.renameTo(target)
     }
 
-    private suspend fun verifyBackupFile(backupUri: Uri): BackupMetadata = onIO {
+    private suspend fun verifyBackupFile(backupUri: Uri, limits: ZipLimits): BackupMetadata = onIO {
         val files = try {
             fileSubsystem.stream(backupUri)?.use {
-                ZipUtils.list(it, MAX_ZIP_FILE_COUNT)
+                ZipUtils.list(it, limits)
             }
         } catch (e: IOException) {
             throw InvalidBackupException(e)
@@ -175,7 +183,7 @@ class BackupService(
             "trail_sense"
         )
         val sharedPrefsDir = AppData.getSharedPrefsDirectory(context)
-        return listOfNotNull(files, database, sharedPrefsDir)
+        return listOfNotNull(database, sharedPrefsDir, files)
     }
 
     private fun extractVersionCode(path: String): Long? {
@@ -194,7 +202,6 @@ class BackupService(
 
     companion object {
         private val backupLock = Mutex()
-        private const val MAX_ZIP_FILE_COUNT = 1000
         private const val OFFLINE_MAPS_DIRECTORY = "offline_maps"
         private val SHARED_PREFS_REGEX =
             Regex("shared_prefs/com\\.kylecorry\\.trail_sense.*_preferences.xml")
