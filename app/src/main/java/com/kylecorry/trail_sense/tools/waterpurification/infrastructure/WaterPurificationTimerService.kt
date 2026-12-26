@@ -111,7 +111,7 @@ class WaterPurificationTimerService : AndromedaService() {
     }
 
     private fun getNotification(secondsLeft: Int): Notification {
-        return Notify.persistent(
+        val notification = Notify.persistent(
             this,
             CHANNEL_ID,
             getString(R.string.water_boil_timer_title),
@@ -126,6 +126,10 @@ class WaterPurificationTimerService : AndromedaService() {
             intent = openIntent,
             showForegroundImmediate = true
         )
+        return NotificationCompat.Builder(this, notification)
+            .setRequestPromotedOngoing(true)
+            .setProgress(seconds.toInt(), seconds.toInt() - secondsLeft, false)
+            .build()
     }
 
     companion object {
