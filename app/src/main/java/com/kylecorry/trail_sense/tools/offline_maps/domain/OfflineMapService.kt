@@ -64,6 +64,7 @@ class OfflineMapService internal constructor(
     suspend fun createMap(request: CreateOfflineMapRequest): Result<CreateOfflineMapResult, CreateOfflineMapError> {
         return maintenance.withImportLock {
             importer.import(request)
+                .map { if (it is PhotoMap) withAutoRotation(it) else it }
                 .map { maybeReduce(add(it)) }
                 .map {
                     CreateOfflineMapResult(
@@ -168,13 +169,15 @@ class OfflineMapService internal constructor(
         if (map.state != OfflineMapState.Ready) {
             return map
         }
+        return add(withAutoRotation(map))
+    }
 
-        val updated = map.copy(
-            georeference = map.georeference.copy(
-                rotation = rotationCalculator.calculate(map)
-            )
-        )
-        return add(updated)
+    private fun withAutoRotation(map: PhotoMap): PhotoMap {
+        if (map.state != OfflineMapState.Ready) {
+            return map
+        }
+
+        return map.copy(georeference = map.georeference.copy(rotation = rotationCalculator.calculate(map)))
     }
 
     suspend fun delete(map: OfflineMapCatalogItem) {
@@ -183,15 +186,7 @@ class OfflineMapService internal constructor(
 
     suspend fun setProjection(map: PhotoMap, projection: MapProjectionType): PhotoMap {
         val newMap = map.copy(georeference = map.georeference.copy(projectionType = projection))
-        val recalculatedRotation = if (newMap.state == OfflineMapState.Ready) {
-            rotationCalculator.calculate(newMap)
-        } else {
-            newMap.georeference.rotation
-        }
-        val updatedMap = newMap.copy(
-            georeference = newMap.georeference.copy(rotation = recalculatedRotation)
-        )
-        return add(updatedMap)
+        return add(withAutoRotation(newMap))
     }
 
     suspend fun getGroup(id: Long?): MapGroup? {
