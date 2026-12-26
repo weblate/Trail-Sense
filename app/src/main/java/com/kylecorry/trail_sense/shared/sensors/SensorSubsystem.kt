@@ -21,6 +21,7 @@ import com.kylecorry.trail_sense.shared.sensors.gps.GPSSource
 import com.kylecorry.trail_sense.shared.sensors.gps.GPSSourceSelector
 import com.kylecorry.trail_sense.shared.sensors.gps.TimezoneGPS
 import com.kylecorry.trail_sense.shared.sensors.gps.modules.CacheGPSModule
+import com.kylecorry.trail_sense.shared.sensors.overrides.CachedGPS
 import com.kylecorry.trail_sense.shared.sensors.speedometer.AverageWalkingSpeedCalculator
 import com.kylecorry.trail_sense.tools.paths.infrastructure.persistence.PathService
 import com.kylecorry.trail_sense.tools.pedometer.domain.StepLengthPaceCalculator
@@ -122,8 +123,7 @@ class SensorSubsystem private constructor(private val context: Context) {
         }
 
         val gps = readGPS(preferredPolicy, timeout)
-        val isTimedOut = gps is CustomGPS && !gps.hasValidReading
-        return gps.location.takeUnless { isTimedOut }
+        return gps.location.takeUnless { gps is CachedGPS || (gps is CustomGPS && !gps.hasValidReading) }
     }
 
     private suspend fun readGPS(preferredPolicy: SensorRefreshPolicy, timeout: Duration): IGPS {

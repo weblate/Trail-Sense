@@ -285,30 +285,42 @@ fun ReactiveAndromedaFragment.useLocation(
     val (location, setLocation) = useState(lastLocation)
     val (isUpToDate, setIsUpToDate) = useState(refreshPolicy == SensorSubsystem.SensorRefreshPolicy.Cache)
     val (isTimedOut, setIsTimedOut) = useState(false)
-    val (retryKey, setRetryKey) = useState(0)
+    val (retryKey, retry) = useTrigger()
+    val previousRetryKey = useRef(retryKey)
 
     useBackgroundEffect(refreshPolicy, retryKey, *values, cancelWhenRerun = true) {
+        setIsUpToDate(refreshPolicy == SensorSubsystem.SensorRefreshPolicy.Cache)
         setIsTimedOut(false)
         setLocation(sensors.lastKnownLocation)
-        val currentLocation = sensors.getLocationOrNull(refreshPolicy)
+        val policy = if (retryKey != previousRetryKey.current) SensorSubsystem.SensorRefreshPolicy.Refresh else refreshPolicy
+        previousRetryKey.current = retryKey
+        val currentLocation = sensors.getLocationOrNull(policy)
         currentLocation?.let(setLocation)
         setIsTimedOut(currentLocation == null)
         setIsUpToDate(true)
     }
 
-    return CurrentLocation(location, isUpToDate, isTimedOut) { setRetryKey(retryKey + 1) }
+    return CurrentLocation(location, isUpToDate, isTimedOut, retry)
 }
 
 /**
  * Tells the user when the GPS is off or doesn't have a signal, or their manual location isn't set
  * @param values checks again when these change, such as when the screen resumes
  */
-fun <T> T.useLocationErrorBanner(current: CurrentLocation, vararg values: Any?) where T : ReactiveComponent, T : Fragment {
+fun <T> T.useLocationErrorBanner(current: CurrentLocation?, vararg values: Any?) where T : ReactiveComponent, T : Fragment {
     val activity = useMainActivity()
     val navController = useNavController()
 
-    useEffect(activity, current.location, current.isTimedOut, *values) {
+    fun dismissLocationErrors() {
         activity.errorBanner.dismiss(ErrorBannerReason.GPSTimeout)
+        activity.errorBanner.dismiss(ErrorBannerReason.NoGPS)
+        activity.errorBanner.dismiss(ErrorBannerReason.LocationNotSet)
+    }
+
+    usePauseEffect(activity) { dismissLocationErrors() }
+    useEffect(activity, current, *values) {
+        dismissLocationErrors()
+        if (current == null || !current.isUpToDate) return@useEffect
         val issues = GPSDiagnosticScanner().quickScan(activity).map { it.id }
         if (GPSDiagnosticScanner.LOCATION_UNSET in issues) {
             activity.errorBanner.report(
